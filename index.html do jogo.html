@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Homa Coin Catch</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #050d24;
+    color: #f4f6ff;
+    display: flex; align-items: center; justify-content: center;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #wrap {
+    position: relative;
+    width: min(100vw, 480px);
+    height: min(100dvh, 760px);
+    background: linear-gradient(180deg, #071638 0%, #0a1f4d 55%, #0d2a63 100%);
+    border: 2px solid #c9a227;
+    overflow: hidden;
+  }
+  @media (min-width: 520px) { #wrap { border-radius: 14px; height: min(92dvh, 760px); } }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud {
+    position: absolute; top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 14px; pointer-events: none;
+    font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.6);
+  }
+  #hud .box {
+    background: rgba(5,13,36,.72); border: 1px solid rgba(201,162,39,.75);
+    border-radius: 999px; padding: 5px 14px; font-size: 17px; min-width: 96px; text-align: center;
+  }
+  #hud .label { display: block; font-size: 10px; letter-spacing: .14em; color: #e8c766; font-weight: 800; }
+  #timer.low { color: #ff6b6b; }
+  #overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(4,10,30,.78); padding: 24px; gap: 14px;
+  }
+  #overlay.hidden { display: none; }
+  #overlay h1 { font-size: 34px; line-height: 1.1; color: #fff; }
+  #overlay h1 .gold { color: #e8c766; }
+  #overlay p { font-size: 16px; line-height: 1.45; color: #d7def5; max-width: 320px; }
+  #finalScore { font-size: 52px; font-weight: 900; color: #e8c766; line-height: 1; }
+  #bestLine { font-size: 14px; color: #aebadd; }
+  button {
+    font: inherit; font-size: 19px; font-weight: 800; cursor: pointer;
+    color: #071638; background: linear-gradient(180deg, #f3d67c, #c9a227);
+    border: none; border-radius: 999px; padding: 14px 42px;
+    box-shadow: 0 4px 18px rgba(201,162,39,.45);
+  }
+  button:active { transform: scale(.97); }
+  .hint { font-size: 13px; color: #8fa0c8; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="box"><span class="label">SCORE</span><span id="score">0</span></div>
+    <div class="box"><span class="label">TIME</span><span id="timer">30</span></div>
+  </div>
+  <div id="overlay">
+    <h1>Homa<br><span class="gold">Coin Catch</span></h1>
+    <div id="finalScore" style="display:none">0</div>
+    <p id="overlayText">Help the Homa catch falling JURIS coins. Dodge the red hazards!</p>
+    <p id="bestLine"></p>
+    <button id="startBtn" type="button">▶ Play</button>
+    <div class="hint">Drag, move your mouse, or use ← → arrow keys · 30 seconds</div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  // Telegram Games may open this page with query params (and injects
+  // TelegramGameProxy). We read them so the page works inside Telegram,
+  // but the game is fully playable standalone in any browser.
+  var params = new URLSearchParams(window.location.search);
+  var telegramData = params.get("tgWebAppData") || params.get("tg") || "";
+  var playerId = params.get("id") || params.get("user_id") || "";
+  void telegramData; void playerId; // reserved for future score reporting
+
+  var ROUND_SECONDS = 30;
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var wrap = document.getElementById("wrap");
+  var scoreEl = document.getElementById("score");
+  var timerEl = document.getElementById("timer");
+  var overlay = document.getElementById("overlay");
+  var overlayText = document.getElementById("overlayText");
+  var finalScoreEl = document.getElementById("finalScore");
+  var bestLine = document.getElementById("bestLine");
+  var startBtn = document.getElementById("startBtn");
+
+  var W = 0, H = 0, DPR = 1;
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = wrap.clientWidth; H = wrap.clientHeight;
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    player.y = H - 92;
+    player.x = Math.max(44, Math.min(W - 44, player.x || W / 2));
+  }
+
+  var player = { x: 0, y: 0, targetX: null, tilt: 0, flap: 0 };
+  var items = [];        // {x, y, vy, r, type: "coin"|"hazard", spin}
+  var particles = [];    // sparkle feedback
+  var stars = [];
+  var state = "ready";   // ready | playing | over
+  var score = 0, timeLeft = ROUND_SECONDS, lastTs = 0, spawnAcc = 0, shake = 0;
+  var keys = {};
+  var best = 0;
+  try { best = parseInt(localStorage.getItem("homaCoinCatchBest") || "0", 10) || 0; } catch (e) { best = 0; }
+  if (best > 0) bestLine.textContent = "Best score: " + best;
+
+  for (var i = 0; i < 70; i++) {
+    stars.push({ x: Math.random(), y: Math.random(), r: Math.random() * 1.6 + 0.4, tw: Math.random() * 6.28 });
+  }
+
+  function spawn() {
+    var hazard = Math.random() < 0.24;
+    items.push({
+      x: 26 + Math.random() * Math.max(10, W - 52),
+      y: -30,
+      vy: (H * 0.34) * (0.85 + Math.random() * 0.55) * (1 + (ROUND_SECONDS - timeLeft) / 90),
+      r: hazard ? 17 : 16,
+      type: hazard ? "hazard" : "coin",
+      spin: Math.random() * 6.28
+    });
+  }
+
+  function burst(x, y, color, n) {
+    for (var j = 0; j < n; j++) {
+      var a = Math.random() * 6.28, s = 40 + Math.random() * 130;
+      particles.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0.55, color: color });
+    }
+  }
+
+  function startGame() {
+    score = 0; timeLeft = ROUND_SECONDS; items = []; particles = [];
+    spawnAcc = 0; shake = 0; state = "playing";
+    scoreEl.textContent = "0"; timerEl.textContent = String(ROUND_SECONDS);
+    timerEl.classList.remove("low");
+    overlay.classList.add("hidden");
+  }
+
+  function endGame() {
+    state = "over";
+    if (score > best) {
+      best = score;
+      try { localStorage.setItem("homaCoinCatchBest", String(best)); } catch (e) {}
+    }
+    finalScoreEl.style.display = "block";
+    finalScoreEl.textContent = String(score);
+    overlayText.textContent = score >= 200 ? "Amazing flying, Homa! 🏆"
+      : score >= 120 ? "Great catch! The Juris community is proud. 🦅"
+      : score >= 60 ? "Nice flight! One more round?"
+      : "Good try! Catch more coins and dodge the red hazards.";
+    bestLine.textContent = "Best score: " + best;
+    startBtn.textContent = "↻ Play again";
+    overlay.classList.remove("hidden");
+    // Inside Telegram Games this offers sharing the score to the chat.
+    try {
+      if (window.TelegramGameProxy && TelegramGameProxy.shareScore) TelegramGameProxy.shareScore();
+    } catch (e) {}
+  }
+
+  function update(dt) {
+    player.flap += dt * (state === "playing" ? 14 : 6);
+    if (state !== "playing") return;
+    timeLeft -= dt;
+    if (timeLeft <= 0) { timeLeft = 0; timerEl.textContent = "0"; endGame(); return; }
+    timerEl.textContent = String(Math.ceil(timeLeft));
+    timerEl.classList.toggle("low", timeLeft <= 5);
+
+    var speed = W * 1.15;
+    if (keys.left) player.x -= speed * dt;
+    if (keys.right) player.x += speed * dt;
+    if (player.targetX !== null && !keys.left && !keys.right) {
+      player.x += (player.targetX - player.x) * Math.min(1, dt * 14);
+    }
+    var prevX = player.x;
+    player.x = Math.max(44, Math.min(W - 44, player.x));
+    player.tilt += ((Math.max(-0.45, Math.min(0.45, (player.x - prevX) * 0.02))) - player.tilt) * Math.min(1, dt * 10);
+
+    spawnAcc += dt;
+    var interval = Math.max(0.34, 0.62 - (ROUND_SECONDS - timeLeft) * 0.008);
+    while (spawnAcc >= interval) { spawnAcc -= interval; spawn(); }
+
+    for (var k = items.length - 1; k >= 0; k--) {
+      var it = items[k];
+      it.y += it.vy * dt; it.spin += dt * 4;
+      var dx = it.x - player.x, dy = it.y - (player.y - 6);
+      if (dx * dx + dy * dy < (it.r + 34) * (it.r + 34)) {
+        if (it.type === "coin") { score += 10; burst(it.x, it.y, "#f3d67c", 10); }
+        else { score = Math.max(0, score - 15); shake = 0.35; burst(it.x, it.y, "#ff5252", 12); }
+        scoreEl.textContent = String(score);
+        items.splice(k, 1);
+      } else if (it.y > H + 40) items.splice(k, 1);
+    }
+    for (var p = particles.length - 1; p >= 0; p--) {
+      var pt = particles[p];
+      pt.life -= dt; pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 260 * dt;
+      if (pt.life <= 0) particles.splice(p, 1);
+    }
+    if (shake > 0) shake -= dt;
+  }
+
+  function drawBackground(t) {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#071638"); g.addColorStop(0.55, "#0a1f4d"); g.addColorStop(1, "#0d2a63");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#ffffff";
+    for (var s = 0; s < stars.length; s++) {
+      var st = stars[s];
+      ctx.globalAlpha = 0.35 + 0.35 * Math.sin(t / 700 + st.tw);
+      ctx.beginPath(); ctx.arc(st.x * W, st.y * H * 0.85, st.r, 0, 6.29); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // distant skyline silhouette
+    ctx.fillStyle = "rgba(6,16,44,0.85)";
+    var bw = W / 9;
+    for (var b = 0; b < 9; b++) {
+      var bh = 46 + ((b * 53) % 70);
+      ctx.fillRect(b * bw + 2, H - bh, bw - 4, bh);
+    }
+    ctx.fillStyle = "rgba(232,199,102,0.8)";
+    for (var wnd = 0; wnd < 40; wnd++) {
+      ctx.fillRect((wnd * 97) % W, H - 18 - ((wnd * 61) % 90), 3, 4);
+    }
+    // gold frame line
+    ctx.strokeStyle = "rgba(201,162,39,0.55)"; ctx.lineWidth = 2;
+    ctx.strokeRect(7, 7, W - 14, H - 14);
+  }
+
+  function drawCoin(it) {
+    var squash = Math.abs(Math.cos(it.spin)) * 0.55 + 0.45;
+    ctx.save(); ctx.translate(it.x, it.y); ctx.scale(squash, 1);
+    var g = ctx.createRadialGradient(-5, -6, 2, 0, 0, it.r);
+    g.addColorStop(0, "#ffe9a3"); g.addColorStop(0.6, "#e8c766"); g.addColorStop(1, "#b8912a");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, it.r, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = "#8a6d1c"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, it.r - 4, 0, 6.29);
+    ctx.strokeStyle = "rgba(138,109,28,0.7)"; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = "#7a5f14";
+    ctx.font = "900 " + Math.round(it.r * 1.05) + "px Arial, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("J", 0, 1);
+    ctx.restore();
+  }
+
+  function drawHazard(it) {
+    ctx.save(); ctx.translate(it.x, it.y); ctx.rotate(it.spin * 0.6);
+    ctx.fillStyle = "#d32f2f";
+    ctx.beginPath();
+    for (var s = 0; s < 8; s++) {
+      var a = (s / 8) * 6.283, a2 = a + 0.39;
+      ctx.lineTo(Math.cos(a) * it.r, Math.sin(a) * it.r);
+      ctx.lineTo(Math.cos(a2) * it.r * 0.62, Math.sin(a2) * it.r * 0.62);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#7f1414";
+    ctx.beginPath(); ctx.arc(0, 0, it.r * 0.52, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-5, -5); ctx.lineTo(5, 5); ctx.moveTo(5, -5); ctx.lineTo(-5, 5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Homa-inspired bird drawn with shapes: white head, red crest,
+  // red/white/blue layered wing feathers, gold beak. (Not a penguin.)
+  function drawHoma(t) {
+    var bob = Math.sin(t / 280) * 4;
+    ctx.save();
+    ctx.translate(player.x, player.y + bob);
+    ctx.rotate(player.tilt);
+    var flap = Math.sin(player.flap) * 0.55;
+
+    // tail feathers
+    var tailColors = ["#1d4fa1", "#e8edf7", "#c62828"];
+    for (var i = 0; i < 3; i++) {
+      ctx.save(); ctx.rotate(0.5 + i * 0.28);
+      ctx.fillStyle = tailColors[i];
+      ctx.beginPath(); ctx.ellipse(-30, 6, 24, 7, 0.5, 0, 6.29); ctx.fill();
+      ctx.restore();
+    }
+    // far wing
+    ctx.save(); ctx.rotate(-0.5 - flap * 0.7); ctx.translate(-6, -8);
+    ctx.fillStyle = "#163d7d";
+    ctx.beginPath(); ctx.ellipse(-20, 0, 26, 9, -0.4, 0, 6.29); ctx.fill();
+    ctx.restore();
+    // body
+    var bg = ctx.createLinearGradient(0, -26, 0, 30);
+    bg.addColorStop(0, "#ffffff"); bg.addColorStop(0.55, "#dbe5f7"); bg.addColorStop(1, "#9db6dd");
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.ellipse(0, 4, 30, 25, -0.25, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = "rgba(13,42,99,0.35)"; ctx.lineWidth = 1.5; ctx.stroke();
+    // chest shield hint (navy + gold)
+    ctx.fillStyle = "#0d2a63";
+    ctx.beginPath(); ctx.ellipse(13, 12, 12, 14, -0.3, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = "#c9a227"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = "#e8c766";
+    ctx.font = "900 13px Arial, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("J", 13, 13);
+    // near wing: layered red / white / blue feathers
+    ctx.save(); ctx.translate(-4, -4); ctx.rotate(flap);
+    var wingColors = ["#c62828", "#f4f6ff", "#1d4fa1"];
+    for (var w = 0; w < 3; w++) {
+      ctx.save(); ctx.rotate(-0.25 - w * 0.34);
+      ctx.fillStyle = wingColors[w];
+      ctx.beginPath(); ctx.ellipse(-26, 0, 30 - w * 3, 9, -0.35, 0, 6.29); ctx.fill();
+      ctx.strokeStyle = "rgba(7,22,56,0.35)"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    // head
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(22, -20, 17, 0, 6.29); ctx.fill();
+    ctx.strokeStyle = "rgba(13,42,99,0.3)"; ctx.lineWidth = 1.5; ctx.stroke();
+    // red crest
+    ctx.fillStyle = "#c62828";
+    for (var c = 0; c < 3; c++) {
+      ctx.save(); ctx.translate(16 + c * 6, -33); ctx.rotate(-0.5 + c * 0.42);
+      ctx.beginPath(); ctx.ellipse(0, -8, 4.5, 12, 0, 0, 6.29); ctx.fill();
+      ctx.restore();
+    }
+    // beak (gold, hooked)
+    ctx.fillStyle = "#e8a71c";
+    ctx.beginPath();
+    ctx.moveTo(36, -24); ctx.quadraticCurveTo(52, -20, 47, -12);
+    ctx.quadraticCurveTo(42, -8, 36, -13); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#b97e0e"; ctx.lineWidth = 1; ctx.stroke();
+    // eye
+    ctx.fillStyle = "#0a1f4d";
+    ctx.beginPath(); ctx.arc(27, -23, 3.4, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.arc(28.2, -24.2, 1.2, 0, 6.29); ctx.fill();
+    ctx.restore();
+  }
+
+  function draw(t) {
+    ctx.save();
+    if (shake > 0) ctx.translate((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+    drawBackground(t);
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type === "coin") drawCoin(items[i]); else drawHazard(items[i]);
+    }
+    drawHoma(t);
+    for (var p = 0; p < particles.length; p++) {
+      var pt = particles[p];
+      ctx.globalAlpha = Math.max(0, pt.life / 0.55);
+      ctx.fillStyle = pt.color;
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, 3, 0, 6.29); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  function frame(ts) {
+    var dt = Math.min(0.05, lastTs ? (ts - lastTs) / 1000 : 0.016);
+    lastTs = ts;
+    update(dt);
+    draw(ts);
+    requestAnimationFrame(frame);
+  }
+
+  function pointerX(e) {
+    var rect = wrap.getBoundingClientRect();
+    var cx = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
+    return cx - rect.left;
+  }
+  wrap.addEventListener("pointermove", function (e) { player.targetX = pointerX(e); });
+  wrap.addEventListener("pointerdown", function (e) { player.targetX = pointerX(e); });
+  wrap.addEventListener("touchmove", function (e) { e.preventDefault(); player.targetX = pointerX(e); }, { passive: false });
+  window.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowLeft") { keys.left = true; e.preventDefault(); }
+    if (e.key === "ArrowRight") { keys.right = true; e.preventDefault(); }
+    if ((e.key === " " || e.key === "Enter") && state !== "playing") startGame();
+  });
+  window.addEventListener("keyup", function (e) {
+    if (e.key === "ArrowLeft") keys.left = false;
+    if (e.key === "ArrowRight") keys.right = false;
+  });
+  startBtn.addEventListener("click", startGame);
+  window.addEventListener("resize", resize);
+
+  resize();
+  player.x = W / 2; player.targetX = W / 2;
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
