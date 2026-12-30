@@ -81,7 +81,7 @@ function draw(t){ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(
  for(var k=0;k<particles.length;k++){var q=particles[k];ctx.globalAlpha=Math.max(0,q.life/.55);ctx.fillStyle="#f3d67c";ctx.beginPath();ctx.arc(q.x,q.y,3,0,6.29);ctx.fill();}ctx.globalAlpha=1;
  var bob=state==="playing"?0:Math.sin(t/300)*6,tilt=Math.max(-.35,Math.min(.7,bird.vy/900));
  ctx.save();ctx.translate(bird.x,bird.y+bob);ctx.rotate(tilt);ctx.shadowColor="rgba(232,199,102,.55)";ctx.shadowBlur=14;
- if(homaImg.complete&&homaImg.naturalWidth)ctx.drawImage(homaImg,-42,-41,84,81);else{ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(0,0,24,0,6.29);ctx.fill();}
+ if(homaImg.complete&&homaImg.naturalWidth){ctx.scale(-1,1);ctx.drawImage(homaImg,-42,-41,84,81);ctx.scale(-1,1);}else{ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(0,0,24,0,6.29);ctx.fill();}
  ctx.restore();ctx.restore();}
 function loop(ts){var dt=Math.min(.033,(ts-lastTs)/1000||0);lastTs=ts;update(dt);draw(ts);requestAnimationFrame(loop);}
 resize();requestAnimationFrame(loop);
