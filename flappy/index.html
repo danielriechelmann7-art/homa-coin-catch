@@ -21,7 +21,7 @@ button:active{transform:scale(.97)}.hint{font-size:13px;color:#8fa0c8}
 <div id="hud"><div class="box"><span class="label">SCORE</span><span id="score">0</span></div><div class="box"><span class="label">BEST</span><span id="bestHud">0</span></div></div>
 <div id="overlay"><h1>Flappy<br><span class="gold">Homa</span></h1><div id="finalScore">0</div>
 <p id="overlayText">Tap to flap! Dodge the pillars and collect JURIS coins for bonus points.</p><p id="bestLine"></p>
-<button id="startBtn" type="button">▶ Play</button><div class="hint">Tap, click, or press Space · +1 per pillar · +5 per coin</div></div></div>
+<button id="startBtn" type="button">▶ Play</button><a id="sendScoreBtn" href="#" target="_blank" rel="noopener" style="display:none;background:linear-gradient(180deg,#f3d67c,#c9a227);color:#071638;font-weight:900;font-size:17px;text-decoration:none;border-radius:999px;padding:13px 26px;box-shadow:0 4px 18px rgba(201,162,39,.45)">🏆 Send score to ranking</a><div class="hint">Tap, click, or press Space · +1 per pillar · +5 per coin</div></div></div>
 <script>(function(){"use strict";
 var params=new URLSearchParams(window.location.search);void params;
 var canvas=document.getElementById("game"),ctx=canvas.getContext("2d"),wrap=document.getElementById("wrap");
@@ -42,7 +42,7 @@ function reset(){score=0;scoreEl.textContent="0";pillars=[];coins=[];particles=[
 function start(){reset();state="playing";overlay.classList.add("hidden");flap();}
 function gameOver(){state="over";shake=12;if(score>best){best=score;bestHud.textContent=best;try{localStorage.setItem("flappyHomaBest",String(best));}catch(e){}}
  finalScoreEl.textContent=score;finalScoreEl.style.display="block";overlayText.textContent=score>=25?"Amazing flight, Homa!":score>=12?"Great flight! One more try?":"Good try! Tap with rhythm and collect the coins.";
- bestLine.textContent="Best score: "+best;startBtn.textContent="↻ Play again";overlay.classList.remove("hidden");
+ bestLine.textContent="Best score: "+best;startBtn.textContent="↻ Play again";if(window.__sendScore)window.__sendScore(score);overlay.classList.remove("hidden");
  try{if(window.TelegramGameProxy&&TelegramGameProxy.shareScore)TelegramGameProxy.shareScore();}catch(e){}}
 function flap(){if(state==="playing")bird.vy=-430;}
 function press(e){if(e&&e.target===startBtn)return;if(state==="playing"){flap();if(e)e.preventDefault();}}
@@ -85,4 +85,23 @@ function draw(t){ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(
  ctx.restore();ctx.restore();}
 function loop(ts){var dt=Math.min(.033,(ts-lastTs)/1000||0);lastTs=ts;update(dt);draw(ts);requestAnimationFrame(loop);}
 resize();requestAnimationFrame(loop);
-})();</script></body></html>
+})();</script>
+<script>
+(function(){
+  var t=new URLSearchParams(window.location.search).get("t");
+  function sig(token,score){var h=0x811c9dc5,s=token+":"+score+":juris";
+    for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
+    return ("0000000"+h.toString(16)).slice(-8);}
+  window.__sendScore=function(score){
+    var a=document.getElementById("sendScoreBtn");if(!a||!t)return;
+    score=Math.max(0,Math.floor(score)||0);
+    a.href="https://t.me/JurisProtocol_bot?start=score_"+t+"_"+score+"_"+sig(t,score);
+    a.style.display="inline-block";};
+  function hide(){var a=document.getElementById("sendScoreBtn");if(a)a.style.display="none";}
+  ["startBtn","restartBtn"].forEach(function(id){
+    var b=document.getElementById(id);if(b)b.addEventListener("click",hide);});
+  var a=document.getElementById("sendScoreBtn");
+  if(a)a.addEventListener("click",function(e){e.stopPropagation();});
+})();
+</script>
+</body></html>
