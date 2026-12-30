@@ -70,7 +70,7 @@ canvas{display:block}
     <div id="finalScore">0</div>
     <p id="overlayText">Stack the blocks, clear lines, and catch the gold JURIS coin blocks for bonus points!</p>
     <p id="bestLine"></p>
-    <button id="startBtn" type="button">▶ Play</button><a id="sendScoreBtn" href="#" target="_blank" rel="noopener" style="display:none;background:linear-gradient(180deg,#f3d67c,#c9a227);color:#071638;font-weight:900;font-size:17px;text-decoration:none;border-radius:999px;padding:13px 26px;box-shadow:0 4px 18px rgba(201,162,39,.45)">🏆 Send score to ranking</a>
+    <button id="startBtn" type="button">▶ Play</button><button type="button" id="sendScoreBtn" style="display:none;background:linear-gradient(180deg,#f3d67c,#c9a227);color:#071638;font-weight:900;font-size:17px;text-decoration:none;border-radius:999px;padding:13px 26px;box-shadow:0 4px 18px rgba(201,162,39,.45)">🏆 Send score to ranking</button>
     <div class="hint">Buttons, swipe, or tap to rotate · Arrow keys + Space work too</div>
   </div>
 </div>
@@ -352,13 +352,13 @@ bestLine.textContent=best>0?"Best score: "+best:"";
   window.__sendScore=function(score){
     var a=document.getElementById("sendScoreBtn");if(!a||!t)return;
     score=Math.max(0,Math.floor(score)||0);
-    a.href="https://t.me/JurisProtocol_bot?start=score_"+t+"_"+score+"_"+sig(t,score);
+    a.setAttribute("data-start","score_"+t+"_"+score+"_"+sig(t,score));
     a.style.display="inline-block";};
   function hide(){var a=document.getElementById("sendScoreBtn");if(a)a.style.display="none";}
   ["startBtn","restartBtn"].forEach(function(id){
     var b=document.getElementById(id);if(b)b.addEventListener("click",hide);});
   var a=document.getElementById("sendScoreBtn");
-  if(a)a.addEventListener("click",function(e){e.stopPropagation();});
+  if(a){a.style.position="relative";a.style.zIndex="9999";a.style.pointerEvents="auto";a.style.cursor="pointer";a.style.border="0";a.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();var st=a.getAttribute("data-start");if(!st)return;a.textContent="🏆 Opening bot...";var tg="tg://resolve?domain=JurisProtocol_bot&start="+st;var web="https://t.me/JurisProtocol_bot?start="+st;window.location.href=tg;setTimeout(function(){if(!document.hidden)window.location.href=web;},900);});}
 })();
 </script>
 </body></html>
