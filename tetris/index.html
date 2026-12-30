@@ -70,7 +70,7 @@ canvas{display:block}
     <div id="finalScore">0</div>
     <p id="overlayText">Stack the blocks, clear lines, and catch the gold JURIS coin blocks for bonus points!</p>
     <p id="bestLine"></p>
-    <button id="startBtn" type="button">▶ Play</button>
+    <button id="startBtn" type="button">▶ Play</button><a id="sendScoreBtn" href="#" target="_blank" rel="noopener" style="display:none;background:linear-gradient(180deg,#f3d67c,#c9a227);color:#071638;font-weight:900;font-size:17px;text-decoration:none;border-radius:999px;padding:13px 26px;box-shadow:0 4px 18px rgba(201,162,39,.45)">🏆 Send score to ranking</a>
     <div class="hint">Buttons, swipe, or tap to rotate · Arrow keys + Space work too</div>
   </div>
 </div>
@@ -196,7 +196,7 @@ function gameOver(){
  finalScoreEl.textContent=score;finalScoreEl.style.display="block";
  overlayText.textContent="Game over! Lines cleared: "+lines+" · Level reached: "+level+". Stack again, Homa believes in you!";
  bestLine.textContent="Best score: "+best;
- startBtn.textContent="↻ Play again";overlay.classList.remove("hidden");
+ startBtn.textContent="↻ Play again";if(window.__sendScore)window.__sendScore(score);overlay.classList.remove("hidden");
  try{if(window.TelegramGameProxy&&TelegramGameProxy.shareScore)TelegramGameProxy.shareScore();}catch(e){}
 }
 function togglePause(){
@@ -342,4 +342,23 @@ canvas.addEventListener("touchend",function(e){
 },{passive:false});
 bestLine.textContent=best>0?"Best score: "+best:"";
 })();
-</script></body></html>
+</script>
+<script>
+(function(){
+  var t=new URLSearchParams(window.location.search).get("t");
+  function sig(token,score){var h=0x811c9dc5,s=token+":"+score+":juris";
+    for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,0x01000193)>>>0;}
+    return ("0000000"+h.toString(16)).slice(-8);}
+  window.__sendScore=function(score){
+    var a=document.getElementById("sendScoreBtn");if(!a||!t)return;
+    score=Math.max(0,Math.floor(score)||0);
+    a.href="https://t.me/JurisProtocol_bot?start=score_"+t+"_"+score+"_"+sig(t,score);
+    a.style.display="inline-block";};
+  function hide(){var a=document.getElementById("sendScoreBtn");if(a)a.style.display="none";}
+  ["startBtn","restartBtn"].forEach(function(id){
+    var b=document.getElementById(id);if(b)b.addEventListener("click",hide);});
+  var a=document.getElementById("sendScoreBtn");
+  if(a)a.addEventListener("click",function(e){e.stopPropagation();});
+})();
+</script>
+</body></html>
